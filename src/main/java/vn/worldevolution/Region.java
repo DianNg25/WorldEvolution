@@ -1,0 +1,55 @@
+package vn.worldevolution;
+
+import java.util.UUID;
+
+final class Region {
+    enum Activity { ARROWS, HIGH_BUILDS, MINING, LOGGING }
+    private final double[] scores = new double[Activity.values().length];
+    private long updated;
+
+    Region(long now) { updated = now; }
+
+    static String key(UUID world, int x, int z) {
+        return world + "_" + Math.floorDiv(x, 128) + "_" + Math.floorDiv(z, 128);
+    }
+
+    void decay(long now, double rate) {
+        if (now <= updated) return;
+        double loss = (now - updated) / 3600000.0 * rate;
+        for (int i = 0; i < scores.length; i++) scores[i] = Math.max(0, scores[i] - loss);
+        updated = now;
+    }
+
+    double score(Activity activity) { return scores[activity.ordinal()]; }
+
+    boolean change(Activity activity, double amount, int threshold) {
+        double before = score(activity);
+        double after = Math.clamp(before + amount, 0, threshold * 2.0);
+        scores[activity.ordinal()] = after;
+        return before < threshold && after >= threshold;
+    }
+
+    boolean empty() {
+        for (double value : scores) if (value > 0) return false;
+        return true;
+    }
+
+    String encode() {
+        StringBuilder line = new StringBuilder(Long.toString(updated));
+        for (double score : scores) line.append(',').append(score);
+        return line.toString();
+    }
+
+    static Region decode(String line) {
+        String[] fields = line.split(",", -1);
+        Region result = new Region(Long.parseLong(fields[0]));
+        if (fields.length != result.scores.length + 1 || result.updated < 0)
+            throw new IllegalArgumentException("Invalid region");
+        for (int i = 0; i < result.scores.length; i++) {
+            double value = Double.parseDouble(fields[i + 1]);
+            if (!Double.isFinite(value) || value < 0) throw new IllegalArgumentException("Invalid score");
+            result.scores[i] = value;
+        }
+        return result;
+    }
+}

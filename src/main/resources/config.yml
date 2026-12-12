@@ -1,0 +1,15 @@
+# Từng vùng 128 x 128 block có điểm riêng. Điểm giảm theo giờ thực.
+decay-per-hour: 4
+thresholds:
+  arrows: 24
+  high-builds: 40
+  mining: 96
+  logging: 80
+# Xác suất từ 0 tới 100 khi đạt ngưỡng
+shield-percent: 60
+climb-percent: 45
+ore-penalty-percent: 30
+crop-delay-percent: 40
+# Số block cao hơn mực nước biển
+height-above-sea: 32
+disabled-worlds: []

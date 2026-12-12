@@ -1,0 +1,14 @@
+name: WorldEvolution
+version: 1.0.0
+main: vn.worldevolution.WorldEvolution
+api-version: '1.21.4'
+description: Khu vực thích nghi với hoạt động của người chơi.
+commands:
+  worldevolution:
+    aliases: [wevo]
+    description: Xem tình trạng khu vực
+    usage: /wevo [status|reload|reset confirm]
+permissions:
+  worldevolution.admin:
+    description: Nạp cấu hình và đặt lại khu vực
+    default: op
