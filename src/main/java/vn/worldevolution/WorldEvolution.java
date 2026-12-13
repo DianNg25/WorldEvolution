@@ -26,14 +26,15 @@ public final class WorldEvolution extends org.bukkit.plugin.java.JavaPlugin impl
     private final Map<Activity,Integer> limits = new EnumMap<>(Activity.class);
     private final Set<Zombie> climbing = Collections.newSetFromMap(new WeakHashMap<>());
     private Set<String> disabled;
-    private Path file;
+    private RegionWriter writer;
+    private boolean dirty;
+    private int shieldChance, climbChance, oreChance, cropChance, height;
     private double rate;
-    private boolean ready;
 
     @Override public void onEnable() {
         saveDefaultConfig();
         settings();
-        file = getDataFolder().toPath().resolve("regions.properties");
+        Path file = getDataFolder().toPath().resolve("regions.properties");
         try {
             if (Files.exists(file)) {
                 Properties data = new Properties();
@@ -45,15 +46,22 @@ public final class WorldEvolution extends org.bukkit.plugin.java.JavaPlugin impl
             getServer().getPluginManager().disablePlugin(this);
             return;
         }
-        ready = true;
+        writer = new RegionWriter(file, getLogger());
         for (World world : Bukkit.getWorlds()) track(world.getEntitiesByClass(Zombie.class));
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getScheduler().runTaskTimer(this, this::climb, 5, 5);
-        getServer().getScheduler().runTaskTimer(this, this::save, 1200, 1200);
+        getServer().getScheduler().runTaskTimer(this, () -> {
+            if (dirty || writer.needsRetry()) save();
+        }, 1200, 1200);
     }
 
     private void settings() {
         disabled = new HashSet<>(getConfig().getStringList("disabled-worlds"));
+        shieldChance = getConfig().getInt("shield-percent");
+        climbChance = getConfig().getInt("climb-percent");
+        oreChance = getConfig().getInt("ore-penalty-percent");
+        cropChance = getConfig().getInt("crop-delay-percent");
+        height = getConfig().getInt("height-above-sea");
         rate = Math.max(0, getConfig().getDouble("decay-per-hour", 4));
         if (!Double.isFinite(rate)) rate = 4;
         for (Activity a : Activity.values()) {
@@ -62,25 +70,21 @@ public final class WorldEvolution extends org.bukkit.plugin.java.JavaPlugin impl
         }
     }
 
-    @Override public void onDisable() { if (ready) save(); }
+    @Override public void onDisable() {
+        if (writer == null) return;
+        try { save(); }
+        finally { writer.close(); }
+    }
 
     private void save() {
-        long now = System.currentTimeMillis();
-        Properties data = new Properties();
-        regions.values().removeIf(r -> { r.decay(now, rate); return r.empty(); });
-        regions.forEach((key,r) -> data.setProperty(key, r.encode()));
-        Path tmp = file.resolveSibling("regions.tmp");
-        try {
-            try (Writer out = Files.newBufferedWriter(tmp)) { data.store(out, "WorldEvolution v1"); }
-            try { Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING); }
-            catch (AtomicMoveNotSupportedException e) { Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING); }
-        } catch (IOException e) { getLogger().log(Level.SEVERE, "Lưu dữ liệu thất bại", e); }
+        writer.submit(regions, System.currentTimeMillis(), rate);
+        dirty = false;
     }
 
     private String key(Location l) { return Region.key(l.getWorld().getUID(), l.getBlockX(), l.getBlockZ()); }
     private boolean enabled(Location l) { return !disabled.contains(l.getWorld().getName()); }
     private boolean survival(Player p) { return p.getGameMode() == GameMode.SURVIVAL; }
-    private boolean roll(String name) { return ThreadLocalRandom.current().nextInt(100) < getConfig().getInt(name + "-percent"); }
+    private boolean roll(int chance) { return ThreadLocalRandom.current().nextInt(100) < chance; }
 
     private Region lookup(Location l) {
         Region r = regions.get(key(l));
@@ -96,12 +100,15 @@ public final class WorldEvolution extends org.bukkit.plugin.java.JavaPlugin impl
 
     private void add(Location l, Activity a, int amount) {
         if (!enabled(l)) return;
-        Region r = lookup(l);
+        String regionKey = key(l);
+        Region r = regions.get(regionKey);
+        long now = System.currentTimeMillis();
         if (r == null) {
             if (amount < 0) return;
-            r = new Region(System.currentTimeMillis());
-            regions.put(key(l),r);
-        }
+            r = new Region(now);
+            regions.put(regionKey, r);
+        } else r.decay(now, rate);
+        dirty = true;
         if (r.change(a, amount, limits.get(a))) {
             String message = switch (a) {
                 case ARROWS -> "Zombie bắt đầu mang khiên chống tên.";
@@ -109,8 +116,12 @@ public final class WorldEvolution extends org.bukkit.plugin.java.JavaPlugin impl
                 case MINING -> "Mỏ cạn dần. Quặng có thể rơi ít vật phẩm hơn.";
                 case LOGGING -> "Rừng suy giảm. Cây trồng lớn chậm hơn.";
             };
-            for (Player p : l.getWorld().getPlayers())
-                if (key(p.getLocation()).equals(key(l))) p.sendMessage("§6[WorldEvolution] §e" + message);
+            int rx = l.getBlockX() >> 7, rz = l.getBlockZ() >> 7;
+            for (Player p : l.getWorld().getPlayers()) {
+                Location pos = p.getLocation();
+                if ((pos.getBlockX() >> 7) == rx && (pos.getBlockZ() >> 7) == rz)
+                    p.sendMessage("§6[WorldEvolution] §e" + message);
+            }
         }
     }
 
@@ -127,7 +138,7 @@ public final class WorldEvolution extends org.bukkit.plugin.java.JavaPlugin impl
     @EventHandler(ignoreCancelled=true, priority=EventPriority.HIGH)
     public void drops(BlockDropItemEvent e) {
         if (!survival(e.getPlayer()) || !ore(e.getBlockState().getType())
-            || !active(e.getBlock().getLocation(), MINING) || !roll("ore-penalty")) return;
+            || !roll(oreChance) || !active(e.getBlock().getLocation(), MINING)) return;
         for (Item item : e.getItems()) {
             ItemStack stack = item.getItemStack();
             if (stack.getAmount() > 1 && !ore(stack.getType())) {
@@ -142,7 +153,7 @@ public final class WorldEvolution extends org.bukkit.plugin.java.JavaPlugin impl
     public void placed(BlockPlaceEvent e) {
         Location l = e.getBlock().getLocation();
         if (e.canBuild() && survival(e.getPlayer()) && e.getBlock().getType().isSolid()
-            && l.getBlockY() >= l.getWorld().getSeaLevel() + getConfig().getInt("height-above-sea"))
+            && l.getBlockY() >= l.getWorld().getSeaLevel() + height)
             add(l, HIGH_BUILDS, 1);
     }
 
@@ -155,7 +166,7 @@ public final class WorldEvolution extends org.bukkit.plugin.java.JavaPlugin impl
     public void crop(BlockGrowEvent e) {
         switch (e.getBlock().getType()) {
             case WHEAT, CARROTS, POTATOES, BEETROOTS -> {
-                if (active(e.getBlock().getLocation(), LOGGING) && roll("crop-delay")) e.setCancelled(true);
+                if (roll(cropChance) && active(e.getBlock().getLocation(), LOGGING)) e.setCancelled(true);
             }
             default -> { }
         }
@@ -171,12 +182,16 @@ public final class WorldEvolution extends org.bukkit.plugin.java.JavaPlugin impl
     public void spawn(CreatureSpawnEvent e) {
         if (e.getSpawnReason() != CreatureSpawnEvent.SpawnReason.NATURAL
             || e.getEntityType() != EntityType.ZOMBIE || !(e.getEntity() instanceof Zombie z)) return;
-        if (active(z.getLocation(), ARROWS) && roll("shield") && z.getEquipment().getItemInOffHand().getType().isAir()) {
+        Location location = z.getLocation();
+        if (!enabled(location)) return;
+        Region region = lookup(location);
+        if (region == null) return;
+        if (region.score(ARROWS) >= limits.get(ARROWS) && roll(shieldChance) && z.getEquipment().getItemInOffHand().getType().isAir()) {
             z.getEquipment().setItemInOffHand(new ItemStack(Material.SHIELD));
             z.getEquipment().setItemInOffHandDropChance(0);
             z.addScoreboardTag(SHIELD);
         }
-        if (active(z.getLocation(), HIGH_BUILDS) && roll("climb")) {
+        if (region.score(HIGH_BUILDS) >= limits.get(HIGH_BUILDS) && roll(climbChance)) {
             z.addScoreboardTag(CLIMB);
             climbing.add(z);
         }
@@ -199,14 +214,17 @@ public final class WorldEvolution extends org.bukkit.plugin.java.JavaPlugin impl
     }
 
     private void climb() {
-        climbing.removeIf(z -> !z.isValid());
-        for (Zombie z : climbing) {
+        for (Iterator<Zombie> it = climbing.iterator(); it.hasNext();) {
+            Zombie z = it.next();
+            if (!z.isValid()) { it.remove(); continue; }
             if (!(z.getTarget() instanceof Player target)) continue;
             Location l = z.getLocation();
             if (!enabled(l) || !z.hasAI() || z.isInsideVehicle()) continue;
-            Vector delta = target.getLocation().toVector().subtract(l.toVector());
-            double rise = delta.getY();
-            if (rise < -1 || delta.setY(0).lengthSquared() < 0.001) continue;
+            Location goal = target.getLocation();
+            double rise = goal.getY() - l.getY();
+            if (rise < -1 || (rise < 0.25 && z.isOnGround())) continue;
+            Vector delta = new Vector(goal.getX()-l.getX(), 0, goal.getZ()-l.getZ());
+            if (delta.lengthSquared() < 0.001) continue;
             Vector step = delta.normalize().multiply(0.55);
             Location ahead = l.clone().add(step);
             if (rise >= 0.25 && ahead.getBlock().getType().isSolid() && l.clone().add(0,2,0).getBlock().isPassable()) {

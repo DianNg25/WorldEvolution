@@ -9,6 +9,12 @@ final class Region {
 
     Region(long now) { updated = now; }
 
+    Region copy() {
+        Region result = new Region(updated);
+        System.arraycopy(scores, 0, result.scores, 0, scores.length);
+        return result;
+    }
+
     static String key(UUID world, int x, int z) {
         return world + "_" + Math.floorDiv(x, 128) + "_" + Math.floorDiv(z, 128);
     }
