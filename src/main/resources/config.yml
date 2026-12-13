@@ -5,6 +5,8 @@ thresholds:
   high-builds: 40
   mining: 96
   logging: 80
+  hunting: 32
+  harvest: 64
 # Xác suất từ 0 tới 100 khi đạt ngưỡng
 shield-percent: 60
 climb-percent: 45
@@ -13,3 +15,71 @@ crop-delay-percent: 40
 # Số block cao hơn mực nước biển
 height-above-sea: 32
 disabled-worlds: []
+
+# /wevo mở bảng 54 ô. /wevo status luôn dùng được ở thế giới bật plugin.
+gui-enabled: true
+bossbar-enabled: true
+combo-messages: true
+# Mỗi hiệu ứng cần cả hai chỉ số đạt ngưỡng. chance tính bằng %.
+combos-enabled: true
+combos:
+  # Công thành • Zombie vừa mang khiên vừa leo tường.
+  siege:
+    enabled: true
+    chance: 35
+  # Giáp mỏ • Bộ xương đội mũ sắt nếu còn trống.
+  iron-guard:
+    enabled: true
+    chance: 40
+  # Nhện săn đêm • Nhện nhận Tốc độ I trong 60 giây.
+  stalker:
+    enabled: true
+    chance: 35
+  # Thiện xạ • Hạ quái bằng tên nhận thêm 2 XP.
+  marksman:
+    enabled: true
+    chance: 30
+  # Luyện tập đồng quê • Thu hoạch cây chín nhận thêm 1 XP.
+  field-training:
+    enabled: true
+    chance: 20
+  # Nhện núi • Nhện nhận Nhảy cao II trong 60 giây.
+  cliff-spider:
+    enabled: true
+    chance: 45
+  # Tán rừng • Cây gỗ mọc giảm 6 điểm xây trên cao.
+  canopy:
+    enabled: true
+    chance: 100
+  # Tiếp đất • Giảm 25% sát thương khi rơi.
+  soft-landing:
+    enabled: true
+    chance: 100
+  # Ruộng bậc thang • Thu hoạch trên cao được thêm 1 nông sản.
+  terraces:
+    enabled: true
+    chance: 30
+  # Hoang hóa • Thêm một lần xét trì hoãn cây lớn.
+  drought:
+    enabled: true
+    chance: 20
+  # Thợ mỏ lão luyện • Quặng có XP cho thêm 1 XP.
+  prospector:
+    enabled: true
+    chance: 35
+  # Luân canh • Thu hoạch giảm 2 điểm khai khoáng.
+  rotation:
+    enabled: true
+    chance: 25
+  # Tơ rừng • Hạ nhện nhận thêm 1 sợi tơ.
+  silk:
+    enabled: true
+    chance: 30
+  # Tái sinh rừng • Cây gỗ mọc giảm thêm 6 điểm chặt cây.
+  reforest:
+    enabled: true
+    chance: 100
+  # Sức sống • Hạ quái nhận Hồi phục I trong 3 giây.
+  vitality:
+    enabled: true
+    chance: 20

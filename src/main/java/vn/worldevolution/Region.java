@@ -3,7 +3,14 @@ package vn.worldevolution;
 import java.util.UUID;
 
 final class Region {
-    enum Activity { ARROWS, HIGH_BUILDS, MINING, LOGGING }
+    // Append only. Column order is part of the regions.properties format.
+    enum Activity {
+        ARROWS("Bắn cung"), HIGH_BUILDS("Xây trên cao"), MINING("Khai khoáng"),
+        LOGGING("Chặt cây"), HUNTING("Săn quái"), HARVEST("Thu hoạch");
+
+        final String label;
+        Activity(String label) { this.label = label; }
+    }
     private final double[] scores = new double[Activity.values().length];
     private long updated;
 
@@ -50,9 +57,9 @@ final class Region {
     static Region decode(String line) {
         String[] fields = line.split(",", -1);
         Region result = new Region(Long.parseLong(fields[0]));
-        if (fields.length != result.scores.length + 1 || result.updated < 0)
+        if ((fields.length != 5 && fields.length != result.scores.length + 1) || result.updated < 0)
             throw new IllegalArgumentException("Invalid region");
-        for (int i = 0; i < result.scores.length; i++) {
+        for (int i = 0; i < fields.length - 1; i++) {
             double value = Double.parseDouble(fields[i + 1]);
             if (!Double.isFinite(value) || value < 0) throw new IllegalArgumentException("Invalid score");
             result.scores[i] = value;

@@ -6,7 +6,7 @@ import org.bukkit.entity.*;
 import org.bukkit.event.*;
 import org.bukkit.event.block.*;
 import org.bukkit.event.entity.*;
-import org.bukkit.event.world.StructureGrowEvent;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.event.world.EntitiesLoadEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.util.Vector;
@@ -20,10 +20,11 @@ import vn.worldevolution.Region.Activity;
 
 public final class WorldEvolution extends org.bukkit.plugin.java.JavaPlugin implements Listener {
     private static final String SHIELD = "wevo_shield", CLIMB = "wevo_climb";
-    private static final Map<Activity,String> LABELS = Map.of(
-        ARROWS, "Bắn cung", HIGH_BUILDS, "Xây trên cao", MINING, "Khai khoáng", LOGGING, "Chặt cây");
+    private final Map<Combo,Integer> chances = new EnumMap<>(Combo.class);
+    private Dashboard dashboard;
+    private boolean announce;
     private final Map<String,Region> regions = new HashMap<>();
-    private final Map<Activity,Integer> limits = new EnumMap<>(Activity.class);
+    final Map<Activity,Integer> limits = new EnumMap<>(Activity.class);
     private final Set<Zombie> climbing = Collections.newSetFromMap(new WeakHashMap<>());
     private Set<String> disabled;
     private RegionWriter writer;
@@ -33,22 +34,43 @@ public final class WorldEvolution extends org.bukkit.plugin.java.JavaPlugin impl
 
     @Override public void onEnable() {
         saveDefaultConfig();
-        settings();
         Path file = getDataFolder().toPath().resolve("regions.properties");
         try {
+            // Preserve the original files before migrating a 1.0 installation.
+            Path config = file.resolveSibling("config.yml");
+            if (!getConfig().contains("combos", true)) {
+                YamlConfiguration validated = new YamlConfiguration();
+                validated.load(config.toFile());
+                Path backup = file.resolveSibling("config-pre-1.1.yml");
+                if (!Files.exists(backup)) Files.copy(config, backup);
+                getConfig().options().copyDefaults(true);
+                saveConfig();
+            }
+            settings();
             if (Files.exists(file)) {
                 Properties data = new Properties();
                 try (Reader reader = Files.newBufferedReader(file)) { data.load(reader); }
-                for (String key : data.stringPropertyNames()) regions.put(key, Region.decode(data.getProperty(key)));
+                boolean legacy = false;
+                for (String key : data.stringPropertyNames()) {
+                    String record = data.getProperty(key);
+                    regions.put(key, Region.decode(record));
+                    if (!legacy && record.split(",", -1).length == 5) legacy = true;
+                }
+                Path backup = file.resolveSibling("regions-pre-1.1.properties");
+                if (legacy && !Files.exists(backup)) Files.copy(file, backup);
             }
-        } catch (IOException | IllegalArgumentException ex) {
-            getLogger().log(Level.SEVERE, "Không đọc được dữ liệu vùng. Đã dừng để bảo vệ dữ liệu.", ex);
+        } catch (IOException | IllegalArgumentException | org.bukkit.configuration.InvalidConfigurationException ex) {
+            getLogger().log(Level.SEVERE, "Không thể nạp cấu hình hoặc dữ liệu vùng. Đã dừng để bảo vệ dữ liệu.", ex);
             getServer().getPluginManager().disablePlugin(this);
             return;
         }
         writer = new RegionWriter(file, getLogger());
         for (World world : Bukkit.getWorlds()) track(world.getEntitiesByClass(Zombie.class));
         getServer().getPluginManager().registerEvents(this, this);
+        getServer().getPluginManager().registerEvents(new Reactions(this), this);
+        dashboard = new Dashboard(this);
+        getServer().getPluginManager().registerEvents(dashboard, this);
+        getServer().getScheduler().runTaskTimer(this, dashboard::update, 20, 20);
         getServer().getScheduler().runTaskTimer(this, this::climb, 5, 5);
         getServer().getScheduler().runTaskTimer(this, () -> {
             if (dirty || writer.needsRetry()) save();
@@ -56,6 +78,13 @@ public final class WorldEvolution extends org.bukkit.plugin.java.JavaPlugin impl
     }
 
     private void settings() {
+        announce = getConfig().getBoolean("combo-messages", true);
+        boolean master = getConfig().getBoolean("combos-enabled", true);
+        for (Combo c : Combo.ALL) {
+            int chance = getConfig().getInt(c.path + ".chance", c.defaultChance);
+            chances.put(c, master && getConfig().getBoolean(c.path + ".enabled", true)
+                    ? Math.clamp(chance, 0, 100) : 0);
+        }
         disabled = new HashSet<>(getConfig().getStringList("disabled-worlds"));
         shieldChance = getConfig().getInt("shield-percent");
         climbChance = getConfig().getInt("climb-percent");
@@ -66,11 +95,12 @@ public final class WorldEvolution extends org.bukkit.plugin.java.JavaPlugin impl
         if (!Double.isFinite(rate)) rate = 4;
         for (Activity a : Activity.values()) {
             String name = a.name().toLowerCase(Locale.ROOT).replace('_','-');
-            limits.put(a, Math.max(1, getConfig().getInt("thresholds." + name, 50)));
+            limits.put(a, Math.max(1, getConfig().getInt("thresholds." + name)));
         }
     }
 
     @Override public void onDisable() {
+        if (dashboard != null) dashboard.close();
         if (writer == null) return;
         try { save(); }
         finally { writer.close(); }
@@ -82,11 +112,11 @@ public final class WorldEvolution extends org.bukkit.plugin.java.JavaPlugin impl
     }
 
     private String key(Location l) { return Region.key(l.getWorld().getUID(), l.getBlockX(), l.getBlockZ()); }
-    private boolean enabled(Location l) { return !disabled.contains(l.getWorld().getName()); }
-    private boolean survival(Player p) { return p.getGameMode() == GameMode.SURVIVAL; }
+    boolean enabled(Location l) { return !disabled.contains(l.getWorld().getName()); }
+    boolean survival(Player p) { return p.getGameMode() == GameMode.SURVIVAL; }
     private boolean roll(int chance) { return ThreadLocalRandom.current().nextInt(100) < chance; }
 
-    private Region lookup(Location l) {
+    Region lookup(Location l) {
         Region r = regions.get(key(l));
         if (r != null) r.decay(System.currentTimeMillis(), rate);
         return r;
@@ -98,7 +128,16 @@ public final class WorldEvolution extends org.bukkit.plugin.java.JavaPlugin impl
         return r != null && r.score(a) >= limits.get(a);
     }
 
-    private void add(Location l, Activity a, int amount) {
+    int chance(Combo c) { return chances.get(c); }
+
+    boolean triggers(Region region, Combo c) {
+        int chance = chance(c);
+        return c.active(region, limits, chance) && roll(chance);
+    }
+
+    boolean high(Location l) { return l.getBlockY() >= l.getWorld().getSeaLevel() + height; }
+
+    void add(Location l, Activity a, int amount) {
         if (!enabled(l)) return;
         String regionKey = key(l);
         Region r = regions.get(regionKey);
@@ -115,7 +154,15 @@ public final class WorldEvolution extends org.bukkit.plugin.java.JavaPlugin impl
                 case HIGH_BUILDS -> "Zombie bắt đầu học leo tường.";
                 case MINING -> "Mỏ cạn dần. Quặng có thể rơi ít vật phẩm hơn.";
                 case LOGGING -> "Rừng suy giảm. Cây trồng lớn chậm hơn.";
+                case HUNTING -> "Săn quái đạt ngưỡng.";
+                case HARVEST -> "Thu hoạch đạt ngưỡng.";
             };
+            if (announce) {
+                StringJoiner names = new StringJoiner(", ");
+                for (Combo c : Combo.ALL)
+                    if (c.requires(a) && c.active(r, limits, chance(c))) names.add(c.label);
+                if (names.length() > 0) message += " §bKết hợp • " + names;
+            }
             int rx = l.getBlockX() >> 7, rz = l.getBlockZ() >> 7;
             for (Player p : l.getWorld().getPlayers()) {
                 Location pos = p.getLocation();
@@ -125,14 +172,19 @@ public final class WorldEvolution extends org.bukkit.plugin.java.JavaPlugin impl
         }
     }
 
-    private boolean ore(Material m) { return m.name().endsWith("_ORE") || m == Material.ANCIENT_DEBRIS; }
+    boolean ore(Material m) { return m.name().endsWith("_ORE") || m == Material.ANCIENT_DEBRIS; }
 
     @EventHandler(ignoreCancelled=true, priority=EventPriority.MONITOR)
     public void broken(BlockBreakEvent e) {
         if (!survival(e.getPlayer())) return;
         Material m = e.getBlock().getType();
         if (ore(m)) add(e.getBlock().getLocation(), MINING, 1);
-        if (Tag.LOGS.isTagged(m)) add(e.getBlock().getLocation(), LOGGING, 1);
+        else if (Tag.LOGS.isTagged(m)) add(e.getBlock().getLocation(), LOGGING, 1);
+        else if (Reactions.crop(m) && Reactions.ripe(e.getBlock().getBlockData())) {
+            Location l = e.getBlock().getLocation();
+            add(l, HARVEST, 1);
+            if (enabled(l) && triggers(lookup(l), Combo.ROTATION)) add(l, MINING, -2);
+        }
     }
 
     @EventHandler(ignoreCancelled=true, priority=EventPriority.HIGH)
@@ -153,20 +205,19 @@ public final class WorldEvolution extends org.bukkit.plugin.java.JavaPlugin impl
     public void placed(BlockPlaceEvent e) {
         Location l = e.getBlock().getLocation();
         if (e.canBuild() && survival(e.getPlayer()) && e.getBlock().getType().isSolid()
-            && l.getBlockY() >= l.getWorld().getSeaLevel() + height)
+            && high(l))
             add(l, HIGH_BUILDS, 1);
-    }
-
-    @EventHandler(ignoreCancelled=true, priority=EventPriority.MONITOR)
-    public void tree(StructureGrowEvent e) {
-        if (e.getBlocks().stream().anyMatch(b -> Tag.LOGS.isTagged(b.getType()))) add(e.getLocation(), LOGGING, -6);
     }
 
     @EventHandler(ignoreCancelled=true)
     public void crop(BlockGrowEvent e) {
         switch (e.getBlock().getType()) {
             case WHEAT, CARROTS, POTATOES, BEETROOTS -> {
-                if (roll(cropChance) && active(e.getBlock().getLocation(), LOGGING)) e.setCancelled(true);
+                Location l = e.getBlock().getLocation();
+                if (!enabled(l)) return;
+                Region r = lookup(l);
+                if (r != null && r.score(LOGGING) >= limits.get(LOGGING)
+                        && (roll(cropChance) || triggers(r, Combo.DROUGHT))) e.setCancelled(true);
             }
             default -> { }
         }
@@ -186,12 +237,14 @@ public final class WorldEvolution extends org.bukkit.plugin.java.JavaPlugin impl
         if (!enabled(location)) return;
         Region region = lookup(location);
         if (region == null) return;
-        if (region.score(ARROWS) >= limits.get(ARROWS) && roll(shieldChance) && z.getEquipment().getItemInOffHand().getType().isAir()) {
+        boolean siege = triggers(region, Combo.SIEGE);
+        if ((siege || (region.score(ARROWS) >= limits.get(ARROWS) && roll(shieldChance)))
+                && z.getEquipment().getItemInOffHand().getType().isAir()) {
             z.getEquipment().setItemInOffHand(new ItemStack(Material.SHIELD));
             z.getEquipment().setItemInOffHandDropChance(0);
             z.addScoreboardTag(SHIELD);
         }
-        if (region.score(HIGH_BUILDS) >= limits.get(HIGH_BUILDS) && roll(climbChance)) {
+        if (siege || (region.score(HIGH_BUILDS) >= limits.get(HIGH_BUILDS) && roll(climbChance))) {
             z.addScoreboardTag(CLIMB);
             climbing.add(z);
         }
@@ -250,6 +303,7 @@ public final class WorldEvolution extends org.bukkit.plugin.java.JavaPlugin impl
                 save();
                 reloadConfig();
                 settings();
+                dashboard.reload();
                 sender.sendMessage("§aĐã nạp lại cấu hình.");
                 return true;
             }
@@ -265,14 +319,20 @@ public final class WorldEvolution extends org.bukkit.plugin.java.JavaPlugin impl
             p.sendMessage("§aĐã đặt lại vùng hiện tại.");
             return true;
         }
-        if (!action.equals("status")) return false;
+        if (!action.equals("status") && !action.equals("bar")) return false;
         if (!enabled(l)) { p.sendMessage("§7Thế giới này đã tắt tiến hóa."); return true; }
+        if (action.equals("bar")) { dashboard.toggle(p); return true; }
+        if (args.length == 0 && dashboard.open(p)) return true;
         Region r = lookup(l);
         p.sendMessage("§6WorldEvolution §f• Vùng " + Math.floorDiv(l.getBlockX(),128) + ", " + Math.floorDiv(l.getBlockZ(),128));
         for (Activity a : Activity.values()) {
             int value = r == null ? 0 : r.score(a);
-            p.sendMessage((value >= limits.get(a) ? "§c● " : "§a○ ") + LABELS.get(a) + " §f" + value + "/" + limits.get(a));
+            p.sendMessage((value >= limits.get(a) ? "§c● " : "§a○ ") + a.label + " §f" + value + "/" + limits.get(a));
         }
+        StringJoiner activeNames = new StringJoiner(", ");
+        for (Combo combo : Combo.ALL)
+            if (combo.active(r, limits, chance(combo))) activeNames.add(combo.label);
+        if (activeNames.length() > 0) p.sendMessage("§bKết hợp • " + activeNames);
         p.sendMessage("§7● Đang thích nghi • Giảm " + rate + " điểm/giờ");
         return true;
     }
