@@ -20,13 +20,14 @@ final class Region {
         updated = now;
     }
 
-    double score(Activity activity) { return scores[activity.ordinal()]; }
+    // Retain fractional decay on disk, but charge only completed points in game.
+    int score(Activity activity) { return (int) Math.ceil(scores[activity.ordinal()]); }
 
     boolean change(Activity activity, double amount, int threshold) {
-        double before = score(activity);
-        double after = Math.clamp(before + amount, 0, threshold * 2.0);
-        scores[activity.ordinal()] = after;
-        return before < threshold && after >= threshold;
+        int before = score(activity);
+        int i = activity.ordinal();
+        scores[i] = Math.clamp(scores[i] + amount, 0, threshold * 2.0);
+        return before < threshold && score(activity) >= threshold;
     }
 
     boolean empty() {

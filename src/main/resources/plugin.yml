@@ -1,5 +1,5 @@
 name: WorldEvolution
-version: 1.0.0
+version: 1.0.1
 main: vn.worldevolution.WorldEvolution
 api-version: '1.21.4'
 description: Khu vực thích nghi với hoạt động của người chơi.

@@ -7,6 +7,7 @@ import org.bukkit.event.*;
 import org.bukkit.event.block.*;
 import org.bukkit.event.entity.*;
 import org.bukkit.event.world.StructureGrowEvent;
+import org.bukkit.event.world.EntitiesLoadEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.util.Vector;
 import java.io.*;
@@ -45,6 +46,7 @@ public final class WorldEvolution extends org.bukkit.plugin.java.JavaPlugin impl
             return;
         }
         ready = true;
+        for (World world : Bukkit.getWorlds()) track(world.getEntitiesByClass(Zombie.class));
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getScheduler().runTaskTimer(this, this::climb, 5, 5);
         getServer().getScheduler().runTaskTimer(this, this::save, 1200, 1200);
@@ -174,7 +176,10 @@ public final class WorldEvolution extends org.bukkit.plugin.java.JavaPlugin impl
             z.getEquipment().setItemInOffHandDropChance(0);
             z.addScoreboardTag(SHIELD);
         }
-        if (active(z.getLocation(), HIGH_BUILDS) && roll("climb")) z.addScoreboardTag(CLIMB);
+        if (active(z.getLocation(), HIGH_BUILDS) && roll("climb")) {
+            z.addScoreboardTag(CLIMB);
+            climbing.add(z);
+        }
     }
 
     @EventHandler(ignoreCancelled=true)
@@ -185,24 +190,34 @@ public final class WorldEvolution extends org.bukkit.plugin.java.JavaPlugin impl
             && z.getLocation().getDirection().dot(arrow.getVelocity()) < 0) e.setDamage(e.getDamage() * 0.4);
     }
 
-    @EventHandler(ignoreCancelled=true, priority=EventPriority.MONITOR)
-    public void target(EntityTargetLivingEntityEvent e) {
-        if (e.getEntity() instanceof Zombie z && z.getScoreboardTags().contains(CLIMB)) {
-            if (e.getTarget() instanceof Player) climbing.add(z);
-            else climbing.remove(z);
-        }
+    @EventHandler
+    public void loaded(EntitiesLoadEvent e) { track(e.getEntities()); }
+
+    private void track(Collection<? extends Entity> entities) {
+        for (Entity entity : entities)
+            if (entity instanceof Zombie z && z.getScoreboardTags().contains(CLIMB)) climbing.add(z);
     }
 
     private void climb() {
-        climbing.removeIf(z -> !z.isValid() || !(z.getTarget() instanceof Player));
+        climbing.removeIf(z -> !z.isValid());
         for (Zombie z : climbing) {
+            if (!(z.getTarget() instanceof Player target)) continue;
             Location l = z.getLocation();
             if (!enabled(l) || !z.hasAI() || z.isInsideVehicle()) continue;
-            Vector delta = z.getTarget().getLocation().toVector().subtract(l.toVector());
-            if (delta.getY() < 1.2 || delta.setY(0).lengthSquared() < 0.001) continue;
+            Vector delta = target.getLocation().toVector().subtract(l.toVector());
+            double rise = delta.getY();
+            if (rise < -1 || delta.setY(0).lengthSquared() < 0.001) continue;
             Vector step = delta.normalize().multiply(0.55);
-            if (l.clone().add(step).getBlock().getType().isSolid() && l.clone().add(0,2,0).getBlock().isPassable())
-                z.setVelocity(step.multiply(0.3).setY(0.34));
+            Location ahead = l.clone().add(step);
+            if (rise >= 0.25 && ahead.getBlock().getType().isSolid() && l.clone().add(0,2,0).getBlock().isPassable()) {
+                z.setVelocity(step.multiply(0.3).setY(0.4));
+            } else if (!z.isOnGround() && !z.isInWater() && ahead.getBlock().isPassable()
+                    && ahead.clone().add(0,1,0).getBlock().isPassable()
+                    && ahead.clone().subtract(0,1,0).getBlock().getType().isSolid()
+                    && l.clone().subtract(0,1,0).getBlock().isPassable()) {
+                // Horizontal motion is lost on wall collision. Move onto the ledge once clear.
+                z.setVelocity(step.multiply(0.45).setY(z.getVelocity().getY()));
+            }
         }
     }
 
@@ -237,8 +252,8 @@ public final class WorldEvolution extends org.bukkit.plugin.java.JavaPlugin impl
         Region r = lookup(l);
         p.sendMessage("§6WorldEvolution §f• Vùng " + Math.floorDiv(l.getBlockX(),128) + ", " + Math.floorDiv(l.getBlockZ(),128));
         for (Activity a : Activity.values()) {
-            double value = r == null ? 0 : r.score(a);
-            p.sendMessage((value >= limits.get(a) ? "§c● " : "§a○ ") + LABELS.get(a) + " §f" + (int)value + "/" + limits.get(a));
+            int value = r == null ? 0 : r.score(a);
+            p.sendMessage((value >= limits.get(a) ? "§c● " : "§a○ ") + LABELS.get(a) + " §f" + value + "/" + limits.get(a));
         }
         p.sendMessage("§7● Đang thích nghi • Giảm " + rate + " điểm/giờ");
         return true;

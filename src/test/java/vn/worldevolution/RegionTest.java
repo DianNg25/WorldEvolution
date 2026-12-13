@@ -23,6 +23,30 @@ class RegionTest {
         assertEquals(0,r.score(MINING));
     }
 
+    @Test void twoActionsWithDecayActivateAtTwo() {
+        for (var activity : Region.Activity.values()) {
+            Region r = new Region(0);
+            r.change(activity,1,2);
+            r.decay(750,4);
+            assertEquals(1,r.score(activity));
+            assertTrue(r.change(activity,1,2));
+            r.decay(1500,4);
+            assertEquals(2,r.score(activity));
+            Region restored = Region.decode(r.encode());
+            restored.decay(900001,4);
+            assertEquals(1,restored.score(activity));
+        }
+    }
+
+    @Test void repeatedReadsDoNotEraseFractionalDecay() {
+        Region r = new Region(0);
+        for (int i = 0; i < 5; i++) {
+            r.change(MINING,1,10);
+            r.decay((i+1)*240000L,4);
+        }
+        assertEquals(4,r.score(MINING));
+    }
+
     @Test void recovery() {
         Region r = new Region(0);
         r.change(LOGGING,9,80);

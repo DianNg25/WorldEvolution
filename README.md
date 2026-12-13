@@ -1,12 +1,17 @@
-# WorldEvolution 1.0.0
+# WorldEvolution 1.0.1
 
 Plugin sinh tồn cho Minecraft Java, biên dịch với Spigot API 1.21.4 và Java 21. Mỗi vùng 128 × 128 block trong mỗi thế giới có lịch sử riêng. Người chơi có thể đổi chiến thuật, chuyển vùng hoặc trồng rừng để giảm tác động.
 
 ## Cài đặt
 
-1. Tải [WorldEvolution-1.0.0.jar](https://github.com/DianNg25/WorldEvolution/raw/refs/heads/main/dist/WorldEvolution-1.0.0.jar).
-2. Dừng server Paper hoặc Spigot 1.21.4, chép JAR vào thư mục `plugins/` và khởi động lại. Không cần plugin phụ thuộc.
+1. Tải [WorldEvolution-1.0.1.jar](https://github.com/DianNg25/WorldEvolution/raw/refs/heads/main/dist/WorldEvolution-1.0.1.jar).
+2. Dừng server Paper hoặc Spigot 1.21.4. Nếu đang dùng bản cũ, chuyển JAR cũ ra khỏi `plugins/` và giữ nguyên thư mục dữ liệu. Chép JAR mới vào `plugins/` rồi khởi động lại.
 3. Vào game và gõ `/wevo`. Chỉnh `plugins/WorldEvolution/config.yml` rồi chạy `/wevo reload`.
+
+## Bản sửa 1.0.1
+
+- Cả bốn hoạt động đều kích hoạt đúng ngưỡng khi thời gian giữa các lượt chưa đủ để mất một điểm. Với tốc độ mặc định, mỗi 15 phút vùng mất một điểm.
+- Zombie leo tường được theo dõi từ lúc sinh hoặc khi vùng được nạp lại. Chúng có thể leo ngay cả khi server gán mục tiêu mà không phát sự kiện đổi mục tiêu.
 
 ## Quy luật mặc định
 
@@ -17,7 +22,7 @@ Plugin sinh tồn cho Minecraft Java, biên dịch với Spigot API 1.21.4 và J
 | Đào quặng hoặc ancient debris | 96 | 30% cơ hội giảm một món trong một chồng vật phẩm rơi có ít nhất hai món. Giữ nguyên block quặng rơi ra. |
 | Chặt gỗ thuộc nhóm LOGS | 80 | 40% cơ hội trì hoãn một lượt lớn của lúa mì, cà rốt, khoai tây hoặc củ dền. Cây gỗ mọc thành công giảm 6 điểm. |
 
-Mỗi sự kiện hợp lệ cộng 1 điểm. Điểm giảm liên tục 4 điểm mỗi giờ thực, kể cả khi tắt server, tối đa bằng hai lần ngưỡng. Giao diện làm tròn xuống. Zombie giữ đặc tính đã nhận khi rời vùng hoặc khi điểm giảm. Plugin tính cả gỗ và quặng do người chơi đặt lại. Hãy thêm các thế giới cần loại trừ vào `disabled-worlds`.
+Mỗi sự kiện hợp lệ cộng 1 điểm. Điểm giảm liên tục 4 điểm mỗi giờ thực, kể cả khi tắt server, tối đa bằng hai lần ngưỡng. Điểm hiển thị và ngưỡng chỉ giảm khi đã trừ đủ một điểm. Zombie giữ đặc tính đã nhận khi rời vùng hoặc khi điểm giảm. Plugin tính cả gỗ và quặng do người chơi đặt lại. Hãy thêm các thế giới cần loại trừ vào `disabled-worlds`.
 
 ## Lệnh
 
