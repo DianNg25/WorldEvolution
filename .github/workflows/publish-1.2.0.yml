@@ -1,0 +1,30 @@
+name: Publish WorldEvolution 1.2.0
+on:
+  push:
+    branches: [main]
+    paths: [dist/WorldEvolution-1.2.0.jar]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: publish-worldevolution-1-2-0
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main' && github.repository == 'DianNg25/WorldEvolution'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify the tested JAR and publish v1.2.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          jar=WorldEvolution-1.2.0.jar
+          get() {
+            gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/$1?ref=$GITHUB_SHA"
+          }
+          get "dist/$jar" > "$jar"
+          get "dist/$jar.sha256" > "$jar.sha256"
+          echo "$(cut -d ' ' -f 1 "$jar.sha256")  $jar" | sha256sum --check
+          gh release create v1.2.0 "$jar" "$jar.sha256" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title 'WorldEvolution 1.2.0' \
+            --notes 'Trăng máu, Chúa Trăng Máu, Mùa bội thu, Mạch quặng và Rừng hồi sinh. Dùng Java 21 và Paper/Spigot 1.21.4. Sao lưu dữ liệu và thay JAR cũ khi server đã tắt.'
