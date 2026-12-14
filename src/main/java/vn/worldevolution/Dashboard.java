@@ -33,7 +33,7 @@ final class Dashboard implements Listener {
         @Override public Inventory getInventory() { return inv; }
     }
 
-    private record View(UUID world, int x, int z, List<Integer> scores, boolean visible) {}
+    private record View(UUID world, int x, int z, List<Integer> scores, boolean visible, EventCycle.Kind event) {}
 
     Dashboard(WorldEvolution plugin) {
         this.plugin = plugin;
@@ -89,6 +89,13 @@ final class Dashboard implements Listener {
         ItemStack[] items = new ItemStack[54];
         ItemStack pane = item(Material.GRAY_STAINED_GLASS_PANE," ");
         for (int i=0;i<54;i++) if (i%9==0 || i%9==8 || i/9==1 || i/9==5) items[i]=pane;
+        items[13]=item(switch(view.event) {
+            case BLOODMOON -> Material.REDSTONE_BLOCK;
+            case VEINS -> Material.DIAMOND_ORE;
+            case HARVEST -> Material.HAY_BLOCK;
+            case RENEWAL -> Material.OAK_SAPLING;
+            default -> Material.CLOCK;
+        }, "§6"+view.event.title, "§f"+view.event.description,"§7/wevo event • Chi tiết sự kiện");
         items[4]=item(Material.COMPASS,"§6§lVùng "+view.x+", "+view.z,
                 "§7Mỗi vùng rộng 128 × 128 block.","§bĐang hoạt động §f"+count(region)+" tổ hợp",
                 "§7Di chuột lên biểu tượng để xem điều kiện.");
@@ -117,7 +124,7 @@ final class Dashboard implements Listener {
     private void render(Player player, Menu menu, Location l, Region region) {
         List<Integer> scores=new ArrayList<>(METRICS.length);
         for (Activity a : METRICS) scores.add(region==null?0:region.score(a));
-        View key=new View(l.getWorld().getUID(),l.getBlockX()>>7,l.getBlockZ()>>7,scores,visible(player));
+        View key=new View(l.getWorld().getUID(),l.getBlockX()>>7,l.getBlockZ()>>7,scores,visible(player),plugin.events.current(l.getWorld()));
         if (key.equals(menu.shown)) return;
         if (templates.size()>=64) templates.remove(templates.keySet().iterator().next());
         menu.inv.setContents(templates.computeIfAbsent(key,k->build(k,region)));
@@ -205,15 +212,20 @@ final class Dashboard implements Listener {
         if (r!=null) for (Activity a:METRICS)
             sum+=Math.min(1.0,(double)r.score(a)/plugin.limits.get(a));
         double progress=sum/METRICS.length;
-        String title="§fVùng "+(l.getBlockX()>>7)+", "+(l.getBlockZ()>>7)
+        EventCycle.Kind event=plugin.events.current(l.getWorld());
+        boolean moon=event==EventCycle.Kind.BLOODMOON;
+        String prefix=event==EventCycle.Kind.NONE ? "" : (moon?"§c":"§a")+event.title+" §8• ";
+        String title=prefix+"§fVùng "+(l.getBlockX()>>7)+", "+(l.getBlockZ()>>7)
                 +" §8• §bTiến hóa "+Math.round(progress*100)+"% §8• §e"+count(r)+" tổ hợp";
-        BarColor color=progress>=0.8?BarColor.RED:progress>=0.5?BarColor.YELLOW:BarColor.GREEN;
+        BarColor color=moon || progress>=0.8?BarColor.RED:progress>=0.5?BarColor.YELLOW:BarColor.GREEN;
         BossBar bar=bars.computeIfAbsent(p.getUniqueId(),id->{
             BossBar created=Bukkit.createBossBar(title,color,BarStyle.SEGMENTED_10);
             created.setProgress(progress);
             created.addPlayer(p);
             return created;
         });
+        if (moon && !bar.hasFlag(BarFlag.DARKEN_SKY)) bar.addFlag(BarFlag.DARKEN_SKY);
+        if (!moon && bar.hasFlag(BarFlag.DARKEN_SKY)) bar.removeFlag(BarFlag.DARKEN_SKY);
         if (!title.equals(bar.getTitle())) bar.setTitle(title);
         if (color!=bar.getColor()) bar.setColor(color);
         if (Math.abs(progress-bar.getProgress())>0.00001) bar.setProgress(progress);

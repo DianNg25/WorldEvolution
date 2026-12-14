@@ -22,6 +22,7 @@ public final class WorldEvolution extends org.bukkit.plugin.java.JavaPlugin impl
     private static final String SHIELD = "wevo_shield", CLIMB = "wevo_climb";
     private final Map<Combo,Integer> chances = new EnumMap<>(Combo.class);
     private Dashboard dashboard;
+    WorldEvents events;
     private boolean announce;
     private final Map<String,Region> regions = new HashMap<>();
     final Map<Activity,Integer> limits = new EnumMap<>(Activity.class);
@@ -36,12 +37,12 @@ public final class WorldEvolution extends org.bukkit.plugin.java.JavaPlugin impl
         saveDefaultConfig();
         Path file = getDataFolder().toPath().resolve("regions.properties");
         try {
-            // Preserve the original files before migrating a 1.0 installation.
+            // Preserve the original files when upgrading an older installation.
             Path config = file.resolveSibling("config.yml");
-            if (!getConfig().contains("combos", true)) {
+            if (!getConfig().contains("events", true)) {
                 YamlConfiguration validated = new YamlConfiguration();
                 validated.load(config.toFile());
-                Path backup = file.resolveSibling("config-pre-1.1.yml");
+                Path backup = file.resolveSibling("config-pre-1.2.yml");
                 if (!Files.exists(backup)) Files.copy(config, backup);
                 getConfig().options().copyDefaults(true);
                 saveConfig();
@@ -68,6 +69,9 @@ public final class WorldEvolution extends org.bukkit.plugin.java.JavaPlugin impl
         for (World world : Bukkit.getWorlds()) track(world.getEntitiesByClass(Zombie.class));
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getPluginManager().registerEvents(new Reactions(this), this);
+        events = new WorldEvents(this);
+        getServer().getPluginManager().registerEvents(events,this);
+        getServer().getScheduler().runTaskTimer(this,events::update,1,20);
         dashboard = new Dashboard(this);
         getServer().getPluginManager().registerEvents(dashboard, this);
         getServer().getScheduler().runTaskTimer(this, dashboard::update, 20, 20);
@@ -100,6 +104,7 @@ public final class WorldEvolution extends org.bukkit.plugin.java.JavaPlugin impl
     }
 
     @Override public void onDisable() {
+        if (events != null) events.flush();
         if (dashboard != null) dashboard.close();
         if (writer == null) return;
         try { save(); }
@@ -112,7 +117,8 @@ public final class WorldEvolution extends org.bukkit.plugin.java.JavaPlugin impl
     }
 
     private String key(Location l) { return Region.key(l.getWorld().getUID(), l.getBlockX(), l.getBlockZ()); }
-    boolean enabled(Location l) { return !disabled.contains(l.getWorld().getName()); }
+    boolean enabled(World w) { return !disabled.contains(w.getName()); }
+    boolean enabled(Location l) { return enabled(l.getWorld()); }
     boolean survival(Player p) { return p.getGameMode() == GameMode.SURVIVAL; }
     private boolean roll(int chance) { return ThreadLocalRandom.current().nextInt(100) < chance; }
 
@@ -294,15 +300,24 @@ public final class WorldEvolution extends org.bukkit.plugin.java.JavaPlugin impl
 
     @Override public boolean onCommand(CommandSender sender, Command cmd, String label, String[] args) {
         String action = args.length == 0 ? "status" : args[0].toLowerCase(Locale.ROOT);
+        if (action.equals("event")) return events.command(sender,args);
         if (action.equals("reload") || action.equals("reset")) {
             if (!sender.hasPermission("worldevolution.admin")) {
                 sender.sendMessage("§cBạn không có quyền quản trị.");
                 return true;
             }
             if (action.equals("reload")) {
-                save();
+                double previousRate = rate;
                 reloadConfig();
                 settings();
+                // Apply elapsed time at the old rate only when changing rates.
+                // Ordinary reloads leave pending changes for the periodic writer.
+                if (previousRate != rate) {
+                    writer.submit(regions, System.currentTimeMillis(), previousRate);
+                    dirty = false;
+                }
+                events.settings();
+                events.update();
                 dashboard.reload();
                 sender.sendMessage("§aĐã nạp lại cấu hình.");
                 return true;
@@ -333,6 +348,7 @@ public final class WorldEvolution extends org.bukkit.plugin.java.JavaPlugin impl
         for (Combo combo : Combo.ALL)
             if (combo.active(r, limits, chance(combo))) activeNames.add(combo.label);
         if (activeNames.length() > 0) p.sendMessage("§bKết hợp • " + activeNames);
+        events.status(p);
         p.sendMessage("§7● Đang thích nghi • Giảm " + rate + " điểm/giờ");
         return true;
     }

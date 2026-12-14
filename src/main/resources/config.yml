@@ -83,3 +83,35 @@ combos:
   vitality:
     enabled: true
     chance: 20
+
+# Sự kiện riêng cho từng thế giới Overworld, theo giờ Minecraft.
+events:
+  enabled: true
+  # Thời lượng khi quản trị viên ép mở, tính theo tick thế giới.
+  manual-duration: 6000
+  bloodmoon:
+    enabled: true
+    base-percent: 10
+    per-kill-percent: 1
+    max-percent: 70
+    damage-bonus-percent: 25
+    bonus-xp: 2
+    particles: true
+    boss:
+      enabled: true
+      min-kills: 15
+      chance: 40
+      lifetime-seconds: 300
+  # Mỗi sáng chỉ chọn tối đa một sự kiện. Tổng ba xác suất nên <= 100.
+  harvest:
+    enabled: true
+    chance: 15
+    extra-drop-percent: 50
+  veins:
+    enabled: true
+    chance: 12
+    bonus-xp: 2
+  renewal:
+    enabled: true
+    chance: 13
+    extra-recovery: 8

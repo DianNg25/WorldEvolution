@@ -47,7 +47,10 @@ final class Reactions implements Listener {
         Material type = e.getBlockState().getType();
         if (!crop(type) || !plugin.survival(e.getPlayer()) || !ripe(e.getBlockState().getBlockData())) return;
         Location l = e.getBlock().getLocation();
-        if (!plugin.enabled(l) || !plugin.high(l) || !plugin.triggers(plugin.lookup(l), TERRACES)) return;
+        if (!plugin.enabled(l)) return;
+        int extra = plugin.events.bonusHarvest(l.getWorld()) ? 1 : 0;
+        if (plugin.high(l) && plugin.triggers(plugin.lookup(l), TERRACES)) extra++;
+        if (extra == 0) return;
         Material produce = switch (type) {
             case CARROTS -> Material.CARROT;
             case POTATOES -> Material.POTATO;
@@ -57,7 +60,7 @@ final class Reactions implements Listener {
         for (Item item : e.getItems()) {
             ItemStack stack = item.getItemStack();
             if (stack.getType() == produce && stack.getAmount() < stack.getMaxStackSize()) {
-                stack.setAmount(stack.getAmount() + 1);
+                stack.setAmount(Math.min(stack.getMaxStackSize(),stack.getAmount()+extra));
                 item.setItemStack(stack);
                 break;
             }
@@ -72,7 +75,7 @@ final class Reactions implements Listener {
         if (region == null) return;
         boolean canopy = plugin.triggers(region, CANOPY);
         int recovery = plugin.triggers(region, REFOREST) ? 12 : 6;
-        plugin.add(l, LOGGING, -recovery);
+        plugin.add(l, LOGGING, -recovery-plugin.events.treeBonus(l.getWorld()));
         if (canopy) plugin.add(l, HIGH_BUILDS, -6);
     }
 

@@ -1,8 +1,8 @@
-# WorldEvolution 1.1.0
+# WorldEvolution 1.2.0
 
 Plugin sinh tồn tiếng Việt cho Paper và Spigot **1.21.4**, Java 21. Mỗi vùng 128 × 128 block có sáu chỉ số chung cho người chơi trong vùng. Khi hai chỉ số cùng đạt ngưỡng, một tổ hợp mới có thể xuất hiện. Chẳng hạn, nông dân thu hoạch đủ nhiều có thể giúp phục hồi mỏ của cả vùng.
 
-[Tải WorldEvolution-1.1.0.jar](https://github.com/DianNg25/WorldEvolution/raw/refs/heads/main/dist/WorldEvolution-1.1.0.jar) · [Kết quả kiểm thử Paper với 32 bot](docs/load-test-1.1.0.md)
+[Tải WorldEvolution-1.2.0.jar](https://github.com/DianNg25/WorldEvolution/releases/download/v1.2.0/WorldEvolution-1.2.0.jar) · [GitHub Releases](https://github.com/DianNg25/WorldEvolution/releases/tag/v1.2.0) · [Kiểm thử với 32 bot](docs/load-test-1.2.0.md)
 
 ## Cài đặt và nâng cấp
 
@@ -10,7 +10,24 @@ Plugin sinh tồn tiếng Việt cho Paper và Spigot **1.21.4**, Java 21. Mỗi
 2. Đặt JAR mới vào `plugins/`, khởi động lại. Không cần plugin phụ thuộc.
 3. Mở `/wevo`. Chỉnh `plugins/WorldEvolution/config.yml` nếu cần rồi dùng `/wevo reload`.
 
-Khi nâng cấp từ 1.0.x, plugin giữ lại bốn cột điểm cũ và khởi tạo hai cột mới bằng 0. Khi gặp dữ liệu cũ, nó sao lưu tệp gốc thành `regions-pre-1.1.properties`. Với cấu hình cũ chưa có mục `combos`, plugin tạo `config-pre-1.1.yml` trước khi bổ sung mục thiếu. Các tệp sao lưu đã có sẽ được giữ nguyên. Muốn hạ phiên bản, tắt server rồi khôi phục cả JAR và dữ liệu tương ứng từ bản sao lưu. Bản 1.0.x không đọc được tệp sáu chỉ số.
+Khi nâng cấp từ 1.0.x, plugin giữ lại bốn cột điểm cũ và khởi tạo hai cột mới bằng 0. Khi gặp dữ liệu cũ, nó sao lưu tệp gốc thành `regions-pre-1.1.properties`. Với cấu hình cũ chưa có mục `events`, plugin tạo `config-pre-1.2.yml` trước khi bổ sung mục thiếu. Các tệp sao lưu đã có sẽ được giữ nguyên. Muốn hạ phiên bản, tắt server rồi khôi phục cả JAR và dữ liệu tương ứng từ bản sao lưu. Bản 1.0.x không đọc được tệp sáu chỉ số.
+
+## Sự kiện thế giới
+
+Mỗi Overworld có lịch và bộ đếm riêng. Nether, The End và các thế giới trong `disabled-worlds` không tham gia. Mỗi thế giới chỉ có một sự kiện cùng lúc. Gõ `/wevo event` để xem trạng thái, số tick còn lại và tiến độ săn quái. Tên sự kiện cũng xuất hiện trên BossBar và ở giữa hàng thứ hai trong GUI.
+
+| Sự kiện | Điều kiện mặc định | Hiệu ứng |
+| --- | --- | --- |
+| Trăng máu • `bloodmoon` | Lúc 13.000 tick, xác suất 10% cộng 1 điểm phần trăm cho mỗi quái đã hạ, tối đa 70% | Quái gây thêm 25% sát thương cho người chơi Survival, kể cả đạn do quái bắn. Hạ quái có XP thưởng thêm 2 XP. BossBar đỏ, bầu trời tối hơn khi bật thanh, có âm thanh và hạt đỏ. |
+| Mùa bội thu • `harvest` | 15% buổi sáng | 50% cơ hội thêm một nông sản khi thu hoạch cây chín có vật phẩm rơi. Cộng dồn với Ruộng bậc thang nếu chồng còn chỗ. |
+| Mạch quặng • `veins` | 12% buổi sáng | Thêm 2 XP cho quặng có XP. Không tạo XP cho quặng vốn không cho XP. |
+| Rừng hồi sinh • `renewal` | 13% buổi sáng | Mỗi cây gỗ mọc giảm thêm 8 điểm chặt cây, cộng dồn với Tái sinh rừng. |
+
+Ba sự kiện ban ngày dùng chung một lượt chọn theo thứ tự trong bảng. Mặc định 60% buổi sáng không có sự kiện. Đặt tổng xác suất ban ngày không quá 100%. Sự kiện ban ngày kết thúc ở 12.000 tick, Trăng máu kết thúc khi sang ngày mới. Nếu lần đầu cài giữa một khung giờ, plugin xét khung giờ hiện tại. Lịch dùng giờ của thế giới Minecraft, nên khi đóng băng giờ bằng gamerule, cần dùng lệnh để kết thúc sự kiện. Trạng thái và bộ đếm được lưu trong dữ liệu thế giới. Sao lưu thế giới cùng với thư mục plugin.
+
+Chỉ tính quái thuộc nhóm Monster do người chơi Survival hạ. Sau lượt xét Trăng máu, bộ đếm xác suất được đặt về 0. Trong Trăng máu, số quái hạ được tính riêng. Nếu hạ ít nhất 15 quái, khi đêm kết thúc có 40% cơ hội xuất hiện **Chúa Trăng Máu** gần người chơi Survival. Cần có mặt đất phù hợp trong chunk đang tải và độ khó khác Peaceful. Boss là zombie 60 HP, tồn tại tối đa 5 phút và có thể rơi 3 mảnh thạch anh tím kèm 20 XP thưởng. Không có boss mới khi quản trị viên dùng lệnh dừng.
+
+Có thể tắt riêng từng sự kiện ở `events.<id>.enabled`, tắt boss tại `events.bloodmoon.boss.enabled` hoặc tắt tất cả ở `events.enabled`. Xem [config.yml](src/main/resources/config.yml).
 
 ## Lệnh và giao diện
 
@@ -19,10 +36,13 @@ Khi nâng cấp từ 1.0.x, plugin giữ lại bốn cột điểm cũ và khở
 | `/wevo` | Bảng 54 ô. Hàng đầu có điểm của sáu hoạt động. Di chuột lên 15 biểu tượng ở giữa để xem điều kiện và xác suất. Hàng cuối có nút cập nhật, ẩn/hiện BossBar và đóng. |
 | `/wevo status` | Xem điểm và tổ hợp đang bật dưới dạng văn bản. |
 | `/wevo bar` | Đổi trạng thái BossBar cá nhân. Lựa chọn được lưu trên người chơi. |
+| `/wevo event` | Xem thông tin sự kiện và tiến độ. |
+| `/wevo event start <id> [world]` | Mở thủ công khi chưa có sự kiện, mặc định 6.000 tick thế giới. Ví dụ `/wevo event start bloodmoon world`. |
+| `/wevo event stop [world]` | Kết thúc ngay, không xét lại trong cùng buổi. |
 | `/wevo reload` | Quản trị viên nạp lại cấu hình, áp dụng cho cả bảng đang mở. |
 | `/wevo reset confirm` | Quản trị viên xóa điểm trong vùng hiện tại. |
 
-Lệnh đầy đủ là `/worldevolution`. Hai lệnh quản trị cần quyền `worldevolution.admin`, mặc định cấp cho OP.
+Lệnh đầy đủ là `/worldevolution`. Khi dùng console, ghi tên thế giới ở cuối lệnh mở hoặc dừng sự kiện. Các lệnh mở, dừng, nạp lại và đặt lại cần quyền `worldevolution.admin`, mặc định cấp cho OP.
 
 BossBar hiện tọa độ vùng, tiến độ trung bình của sáu hoạt động và số tổ hợp đang bật. Mỗi chỉ số đóng góp tối đa 100% ngưỡng của nó. Bảng và BossBar cập nhật mỗi 20 tick. Đặt `gui-enabled: false` để `/wevo` hiển thị văn bản, `bossbar-enabled: false` để tắt thanh cho cả server và `combo-messages: false` để ẩn tên tổ hợp trong thông báo đạt ngưỡng.
 
