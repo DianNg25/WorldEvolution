@@ -2,7 +2,9 @@ name: Publish WorldEvolution 1.2.0
 on:
   push:
     branches: [main]
-    paths: [dist/WorldEvolution-1.2.0.jar]
+    paths:
+      - dist/WorldEvolution-1.2.0.jar
+      - .github/workflows/publish-1.2.0.yml
   workflow_dispatch:
 permissions:
   contents: write
@@ -13,18 +15,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Verify the tested JAR and publish v1.2.0
+        working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           jar=WorldEvolution-1.2.0.jar
-          get() {
-            gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/$1?ref=$GITHUB_SHA"
-          }
-          get "dist/$jar" > "$jar"
-          get "dist/$jar.sha256" > "$jar.sha256"
-          echo "$(cut -d ' ' -f 1 "$jar.sha256")  $jar" | sha256sum --check
+          sha256sum --check "$jar.sha256"
+          if gh release view v1.2.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists. Leaving it unchanged."
+            exit 0
+          fi
           gh release create v1.2.0 "$jar" "$jar.sha256" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title 'WorldEvolution 1.2.0' \
             --notes 'Trăng máu, Chúa Trăng Máu, Mùa bội thu, Mạch quặng và Rừng hồi sinh. Dùng Java 21 và Paper/Spigot 1.21.4. Sao lưu dữ liệu và thay JAR cũ khi server đã tắt.'
